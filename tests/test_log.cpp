@@ -1,8 +1,8 @@
 #include "TestUtil.hpp"
 #include "core/Log.hpp"
 
-
-int main() {
+int main()
+{
     dns::setLogLevel(dns::LogLevel::Warning);
     CHECK(dns::logLevel() == dns::LogLevel::Warning);
 
@@ -13,4 +13,3 @@ int main() {
 
     return testSummary("test_log");
 }
-

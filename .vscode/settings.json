@@ -6,5 +6,6 @@
     "editor.rulers": [100],
     "files.trimTrailingWhitespace": true,
     "files.insertFinalNewline": true,
-    "files.associations": { "*.zone": "plaintext" }
+    "files.associations": { "*.zone": "plaintext" },
+    "C_Cpp.formatting": "default"
 }

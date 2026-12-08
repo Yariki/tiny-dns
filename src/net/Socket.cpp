@@ -3,6 +3,7 @@
 #include "core/Log.hpp"
 #include <cerrno>
 #include <cstring>
+#include <string>
 
 #ifdef _WIN32
 
@@ -11,36 +12,213 @@
 
 #endif
 
-namespace dns::net {
+namespace dns::net
+{
 
-namespace {
+    namespace
+    {
 
 #ifdef _WIN32
 
-constexpr int kSendFlags = 0;
-void closeHandle(SocketHandle handle) {
-    ::closesocket(handle);
-};
+        constexpr int kSendFlags = 0;
+        void closeHandle(SocketHandle handle)
+        {
+            ::closesocket(handle);
+        };
 
 #else
-constexpr int  SendFlags = MSG_NOSIGNAL;
-void closeHandle(SocketHandle handle){
-    ::close(handle);
-}
+        constexpr int SendFlags = MSG_NOSIGNAL;
+        void closeHandle(SocketHandle handle)
+        {
+            ::close(handle);
+        }
 
 #endif
 
-const sockaddr* asSocketaddr(const Endpoint& endpoint) {
-    return reinterpret_cast<const sockaddr*>(&endpoint.arrd);
-}
+        const sockaddr *asSocketaddr(const Endpoint &endpoint)
+        {
+            return reinterpret_cast<const sockaddr *>(&endpoint.addr);
+        }
 
-void allowDupStack(const Socket& socket){
-    int off = 0;
-    ::setsockopt(socket.handle(), IPPROTO_IPV6, IPV6_V6ONLY,
-                reinterpret_cast<const char*>(&off), sizeof(off));
-}
+        void allowDupStack(const Socket &socket)
+        {
+            int off = 0;
+            ::setsockopt(socket.handle(), IPPROTO_IPV6, IPV6_V6ONLY,
+                         reinterpret_cast<const char *>(&off), sizeof(off));
+        }
 
-}
+    }
+
+    NetworkInit::NetworkInit()
+    {
+#ifdef _WIN32
+        WSDATA wsaData{};
+        ok_ = (WSAStartup(MAKEWORD(2, 2), &wsaData) == 0);
+        if (!ok_)
+        {
+            logError("WSAStartup failed.");
+        }
+#else
+        ok_ = true;
+#endif
+    }
+
+    NetworkInit::~NetworkInit()
+    {
+#ifdef _WIN32
+        if (!ok_)
+        {
+            return;
+        }
+        WSACleanup();
+#endif
+    }
+
+    Socket::Socket(Socket &&other) noexcept : handle_(other.handle_)
+    {
+        other.handle_ = kInvalidSocket;
+    }
+
+    Socket &Socket::operator=(Socket &&other) noexcept
+    {
+        if (this != &other)
+        {
+            close();
+            handle_ = other.handle_;
+            other.handle_ = kInvalidSocket;
+        }
+
+        return *this;
+    }
+
+    void Socket::close()
+    {
+        if (!valid())
+        {
+            return;
+        }
+        closeHandle(handle_);
+        handle_ = kInvalidSocket;
+    }
+
+    std::string lastErrorString()
+    {
+#ifdef _WIN32
+        return "WSA error" + std::to_string(WSAGetLastError());
+#else
+        int code = errno;
+        return std::string("errno") + std::to_string(code) + " (" + std::strerror(code) + ")";
+#endif
+    }
+
+    bool parseIPv4(const std::string &text, uint8_t out[4])
+    {
+        in_addr ip{};
+        if (inet_pton(AF_INET, text.c_str(), &ip) != 1)
+        {
+            return false;
+        }
+        std::memcpy(out, &ip, 4);
+        return true;
+    }
+
+    bool parseIPv6(const std::string &text, uint8_t out[16])
+    {
+        in_addr ip{};
+        if (inet_pton(AF_INET6, text.c_str(), &ip) != 1)
+        {
+            return false;
+        }
+        std::memcpy(out, &ip, 16);
+        return true;
+    }
+
+    std::string ipv4ToString(const uint8_t bytes[4])
+    {
+        char buffer[INET_ADDRSTRLEN] = {};
+        inet_ntop(AF_INET, bytes, buffer, sizeof(buffer));
+        return buffer;
+    }
+
+    std::string ipv6ToString(const uint8_t bytes[16])
+    {
+        char buffer[INET6_ADDRSTRLEN] = {};
+        inet_ntop(AF_INET6, bytes, buffer, sizeof(buffer));
+        return buffer;
+    }
+
+    bool makeEndpoint(const std::string &ip, uint16_t port, Endpoint &out)
+    {
+        out = Endpoint{};
+
+        sockaddr_in v4{};
+        if (inet_pton(AF_INET, ip.c_str(), &v4.sin_addr) == 1)
+        {
+            v4.sin_family = AF_INET;
+            v4.sin_port = htons(port);
+            std::memcpy(&out.addr, &v4, sizeof(v4));
+            out.length = static_cast<socklen_t>(sizeof(v4));
+            return true;
+        }
+
+        sockaddr_in6 v6 = {};
+        if (inet_pton(AF_INET6, ip.c_str(), &v6.sin6_addr) == 1)
+        {
+            v6.sin6_family = AF_INET6;
+            v6.sin6_port = htons(port);
+            std::memcpy(&out.addr, &v6, sizeof(v6));
+            out.length = static_cast<socklen_t>(sizeof(v6));
+            return true;
+        }
+
+        return false;
+    }
+
+    std::string endpointToString(const Endpoint& endpoint)
+    {
+        char buffer[INET6_ADDRSTRLEN] = {};
+        if(endpoint.addr.ss_family  == AF_INET)
+        {
+            const auto* v4 = reinterpret_cast<const sockaddr_in*>(&endpoint.addr);
+            inet_ntop(AF_INET, &v4->sin_addr, buffer, sizeof(buffer));
+            return std::string(buffer) + ":" + std::to_string(ntohs(v4->sin_port));
+        }
+        if(endpoint.addr.ss_family == AF_INET6)
+        {
+            const auto* v6 = reinterpret_cast<const sockaddr_in6*>(&endpoint.addr);
+            inet_ntop(AF_INET6, &v6->sin6_addr, buffer, sizeof(buffer));
+            return "[" + std::string(buffer) + "]: " + std::to_string(ntohs(v6->sin6_port));
+        }
+        return "unknown";
+    }
+
+    bool isLoopback(const Endpoint& endpoint)
+    {
+        if(endpoint.addr.ss_family == AF_INET)
+        {
+            const auto* v4 = reinterpret_cast<const sockaddr_in*>(&endpoint.addr);
+            const auto* bytes = reinterpret_cast<const uint8_t*>(&v4->sin_addr);
+            return bytes[0] == 127;
+        }
+        if(endpoint.addr.ss_family == AF_INET6)
+        {
+            const auto* v6 =  reinterpret_cast<const sockaddr_in6*>(&endpoint.addr);
+            const auto* bytes = reinterpret_cast<const uint8_t*>(&v6->sin6_addr);
+            static const uint8_t loopback[16] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+            static const uint8_t mappedPrefix[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF};
+            if(std::memcmp(bytes, loopback, 16) == 0)
+            {
+                return true;
+            }
+            return std::memcmp(bytes, mappedPrefix, 12) == 0 && bytes[12] ==127;
+        }
+        return false;
+    }
+
+    Socket opneUdpSocket(const  Endpoint& bindTo)
+    {
+
+    }
 
 
 }
