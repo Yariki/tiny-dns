@@ -174,79 +174,79 @@ namespace dns::net
         return false;
     }
 
-    std::string endpointToString(const Endpoint& endpoint)
+    std::string endpointToString(const Endpoint &endpoint)
     {
         char buffer[INET6_ADDRSTRLEN] = {};
-        if(endpoint.addr.ss_family  == AF_INET)
+        if (endpoint.addr.ss_family == AF_INET)
         {
-            const auto* v4 = reinterpret_cast<const sockaddr_in*>(&endpoint.addr);
+            const auto *v4 = reinterpret_cast<const sockaddr_in *>(&endpoint.addr);
             inet_ntop(AF_INET, &v4->sin_addr, buffer, sizeof(buffer));
             return std::string(buffer) + ":" + std::to_string(ntohs(v4->sin_port));
         }
-        if(endpoint.addr.ss_family == AF_INET6)
+        if (endpoint.addr.ss_family == AF_INET6)
         {
-            const auto* v6 = reinterpret_cast<const sockaddr_in6*>(&endpoint.addr);
+            const auto *v6 = reinterpret_cast<const sockaddr_in6 *>(&endpoint.addr);
             inet_ntop(AF_INET6, &v6->sin6_addr, buffer, sizeof(buffer));
             return "[" + std::string(buffer) + "]: " + std::to_string(ntohs(v6->sin6_port));
         }
         return "unknown";
     }
 
-    bool isLoopback(const Endpoint& endpoint)
+    bool isLoopback(const Endpoint &endpoint)
     {
-        if(endpoint.addr.ss_family == AF_INET)
+        if (endpoint.addr.ss_family == AF_INET)
         {
-            const auto* v4 = reinterpret_cast<const sockaddr_in*>(&endpoint.addr);
-            const auto* bytes = reinterpret_cast<const uint8_t*>(&v4->sin_addr);
+            const auto *v4 = reinterpret_cast<const sockaddr_in *>(&endpoint.addr);
+            const auto *bytes = reinterpret_cast<const uint8_t *>(&v4->sin_addr);
             return bytes[0] == 127;
         }
-        if(endpoint.addr.ss_family == AF_INET6)
+        if (endpoint.addr.ss_family == AF_INET6)
         {
-            const auto* v6 =  reinterpret_cast<const sockaddr_in6*>(&endpoint.addr);
-            const auto* bytes = reinterpret_cast<const uint8_t*>(&v6->sin6_addr);
+            const auto *v6 = reinterpret_cast<const sockaddr_in6 *>(&endpoint.addr);
+            const auto *bytes = reinterpret_cast<const uint8_t *>(&v6->sin6_addr);
             static const uint8_t loopback[16] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
             static const uint8_t mappedPrefix[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF};
-            if(std::memcmp(bytes, loopback, 16) == 0)
+            if (std::memcmp(bytes, loopback, 16) == 0)
             {
                 return true;
             }
-            return std::memcmp(bytes, mappedPrefix, 12) == 0 && bytes[12] ==127;
+            return std::memcmp(bytes, mappedPrefix, 12) == 0 && bytes[12] == 127;
         }
         return false;
     }
 
-    Socket opneUdpSocket(const  Endpoint& bindTo)
+    Socket opneUdpSocket(const Endpoint &bindTo)
     {
         Socket socket(::socket(bindTo.addr.ss_family, SOCK_DGRAM, IPPROTO_UDP));
-        if(!socket.valid())
+        if (!socket.valid())
         {
-            logError("socket{UDP} "+ lastErrorString());
+            logError("socket{UDP} " + lastErrorString());
             return Socket{};
         }
-        if(bindTo.addr.ss_family == AF_INET6)
+        if (bindTo.addr.ss_family == AF_INET6)
         {
             allowDupStack(socket);
         }
-        if(::bind(socket.handle(), asSocketaddr(bindTo), bindTo.length) != 0)
+        if (::bind(socket.handle(), asSocketaddr(bindTo), bindTo.length) != 0)
         {
             logError("bind(UP " + endpointToString(bindTo) + ") failed: " + lastErrorString());
             return Socket{};
         }
-        if(::listen(socket.handle(), SOMAXCONN) != 0)
+        if (::listen(socket.handle(), SOMAXCONN) != 0)
         {
             logError("listen() failed: " + lastErrorString());
-            return  Socket{};
+            return Socket{};
         }
         return socket;
     }
 
-    Socket acceptConnection(const Socket& listener, Endpoint& peer)
+    Socket acceptConnection(const Socket &listener, Endpoint &peer)
     {
         peer = Endpoint{};
         socklen_t length = static_cast<socklen_t>(sizeof(peer.addr));
-        SocketHandle handle = ::accept(listener.handle(), reinterpret_cast<sockaddr*>(&peer.addr),
-                                        &length);
-        if(handle == kInvalidSocket)
+        SocketHandle handle = ::accept(listener.handle(), reinterpret_cast<sockaddr *>(&peer.addr),
+                                       &length);
+        if (handle == kInvalidSocket)
         {
             logWarning("accept() failedL " + lastErrorString());
             return Socket{};
@@ -255,54 +255,54 @@ namespace dns::net
         return Socket(handle);
     }
 
-    Socket connectTcp(const Endpoint& server)
+    Socket connectTcp(const Endpoint &server)
     {
         Socket socket(::socket(server.addr.ss_family, SOCK_STREAM, IPPROTO_TCP));
-        if(!socket.valid())
+        if (!socket.valid())
         {
-            logError("socket(TCP) failed: " +  lastErrorString());
+            logError("socket(TCP) failed: " + lastErrorString());
             return Socket{};
         }
-        if(::connect(socket.handle(), asSocketaddr(server), server.length) != 0)
+        if (::connect(socket.handle(), asSocketaddr(server), server.length) != 0)
         {
-            logError("connect( " + endpointToString(server) + ") failed: " + lastErrorString()) ;
+            logError("connect( " + endpointToString(server) + ") failed: " + lastErrorString());
             return Socket{};
         }
         return socket;
     }
 
-    uint16_t localPort(const Socket& socket)
+    uint16_t localPort(const Socket &socket)
     {
         Endpoint local;
         socklen_t length = static_cast<socklen_t>(sizeof(local.addr));
-        if(::getsockname(socket.handle(), reinterpret_cast<sockaddr*>(&local.addr), &length) != 0)
+        if (::getsockname(socket.handle(), reinterpret_cast<sockaddr *>(&local.addr), &length) != 0)
         {
             return 0;
         }
-        if(local.addr.ss_family != AF_INET)
+        if (local.addr.ss_family != AF_INET)
         {
-            return ntohs(reinterpret_cast<const sockaddr_in*>(&local.addr)->sin_port);
+            return ntohs(reinterpret_cast<const sockaddr_in *>(&local.addr)->sin_port);
         }
 
-        return ntohs(reinterpret_cast<const sockaddr_in6*>(&local.addr)->sin6_port);
+        return ntohs(reinterpret_cast<const sockaddr_in6 *>(&local.addr)->sin6_port);
     }
 
-    int  receiveFrom(const Socket& socket, uint8_t* buffer, std::size_t capacity,  Endpoint& from)
+    int receiveFrom(const Socket &socket, uint8_t *buffer, std::size_t capacity, Endpoint &from)
     {
-        from = Endpoint {};
+        from = Endpoint{};
         socklen_t length = static_cast<socklen_t>(sizeof(&from.addr));
-        #ifdef _WIN32
+#ifdef _WIN32
 
         int received = ::recvfrom(socket.handle(),
-                                    reinterpret_cast<char*>(buffer),
-                                    static_cast<int>(capacity), 0,
-                                    reinterpret_cast<sockaddr*>(&from.addr), &length);
+                                  reinterpret_cast<char *>(buffer),
+                                  static_cast<int>(capacity), 0,
+                                  reinterpret_cast<sockaddr *>(&from.addr), &length);
 
-        #else
+#else
         int received = ::recvfrom(socket.handle(), buffer, capacity, 0,
-                            reinterpret_cast<sockaddr*>(&from.addr), &length);
-        #endif
-        if(received < 0)
+                                  reinterpret_cast<sockaddr *>(&from.addr), &length);
+#endif
+        if (received < 0)
         {
             return -1;
         }
@@ -310,28 +310,28 @@ namespace dns::net
         return static_cast<int>(received);
     }
 
-    bool sendTo(const Socket& socket, const uint8_t* data, std::size_t size, const  Endpoint& to)
+    bool sendTo(const Socket &socket, const uint8_t *data, std::size_t size, const Endpoint &to)
     {
-        #ifdef _WIN32
-        int sent = ::sendto(socket.handle(), reinterpret_cast<const char*>(data),
-                                            static_cast<int>(size), 0,
-                                        asSocketaddr(to), to.length);
-        #else
+#ifdef _WIN32
+        int sent = ::sendto(socket.handle(), reinterpret_cast<const char *>(data),
+                            static_cast<int>(size), 0,
+                            asSocketaddr(to), to.length);
+#else
         ssize_t sent = ::sendto(socket.handle(), data, size, kSendFlags, asSocketaddr(to), to.length);
-        #endif
+#endif
 
         return sent == static_cast<decltype(sent)>(size);
     }
 
-    int receiveSome(Socket& socket, uint8_t* buffer, std::size_t capacity )
+    int receiveSome(Socket &socket, uint8_t *buffer, std::size_t capacity)
     {
 #ifdef _WIN32
-        int received = ::recv(socket.handle(), reinterpret_cast<char*>(buffer),
-                        static_cast<int>(capacity), 0);
+        int received = ::recv(socket.handle(), reinterpret_cast<char *>(buffer),
+                              static_cast<int>(capacity), 0);
 #else
         ssize_t received = ::recv(socket.handle(), buffer, capacity, 0);
 #endif
-        if(received < 0)
+        if (received < 0)
         {
             return -1;
         }
@@ -339,19 +339,18 @@ namespace dns::net
         return static_cast<int>(received);
     }
 
-
-    bool sendAll(const Socket& socket, const uint8_t* data, std::size_t size)
+    bool sendAll(const Socket &socket, const uint8_t *data, std::size_t size)
     {
         std::size_t total = 0;
-        while(total < size)
+        while (total < size)
         {
 #ifdef _WIN32
-            int sent = ::send(socket.handle(), reinterpret_cast<const char*>(data + total),
-                            static_cast<int>(size - total), kSendFlags);
+            int sent = ::send(socket.handle(), reinterpret_cast<const char *>(data + total),
+                              static_cast<int>(size - total), kSendFlags);
 #else
             ssize_t sent = ::send(socket.handle(), data + total, size - total, kSendFlags);
 #endif
-            if(sent < 0)
+            if (sent < 0)
             {
                 return false;
             }
@@ -361,35 +360,35 @@ namespace dns::net
         return true;
     }
 
-    std::vector<SocketHandle> waitReadable(const std::vector<SocketHandle>& handles, int timeoutMs)
+    std::vector<SocketHandle> waitReadable(const std::vector<SocketHandle> &handles, int timeoutMs)
     {
         fd_set readSet;
         FD_ZERO(&readSet);
         SocketHandle maxHandle = 0;
-        for (SocketHandle  handle : handles)
+        for (SocketHandle handle : handles)
         {
             FD_SET(handle, &readSet);
-            if(handle > maxHandle)
+            if (handle > maxHandle)
             {
                 maxHandle = handle;
             }
         }
 
-        timeval timeout {};
+        timeval timeout{};
         timeout.tv_sec = timeoutMs / 1000;
         timeout.tv_usec = (timeoutMs % 1000) / 1000;
-        #ifdef _WIN32
+#ifdef _WIN32
         (void)maxHandle;
         int ready = ::select(0, &readSet, nullptr, nullptr, &timeout);
-        #else
+#else
         int ready = ::select(maxHandle + 1, &readSet, nullptr, nullptr, &timeout);
-        #endif
+#endif
 
         std::vector<SocketHandle> result;
-        if(ready < 0)
+        if (ready < 0)
         {
 #ifdef _WIN32
-            if(errno == EINTR)
+            if (errno == EINTR)
             {
                 return result;
             }
@@ -397,15 +396,16 @@ namespace dns::net
             logError("select() failed: " + lastErrorString());
             return result;
         }
-    }
 
-    for(SocketHandle handle: handlers)
-    {
-        if(FD_ISSET(handle, &readSet))
+        for (SocketHandle handle : handles)
         {
-            result.push_back(handle);
+            if (FD_ISSET(handle, &readSet))
+            {
+                result.push_back(handle);
+            }
         }
+
+        return result;
     }
 
-    return result;
 }

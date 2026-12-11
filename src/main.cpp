@@ -1,23 +1,24 @@
-
 #include "core/Log.hpp"
-#include "new/Socket.hpp"
+#include "net/Socket.hpp"
 
 #include <iostream>
 #include <cstdint>
 #include <string>
 
+using namespace dns;
+
 int main()
 {
-    NetworkInit network;
+    dns::net::NetworkInit network;
     if(!network.ok())
     {
         return 1;
     }
 
-    dns::net::Endpoint bsndTo;
+    dns::net::Endpoint bindTo;
     dns::net::makeEndpoint("127.0.0.1", 1053, bindTo);
     dns::net::Socket socket  = dns::net::openUdpSocket(bindTo);
-    if(!soket.valid())
+    if(!socket.valid())
     {
         return 1;
     }
@@ -39,8 +40,4 @@ int main()
                             + dns::net::endpointToString(bindTo));
         dns::net::sendTo(socket, buffer, static_cast<std::size_t>(received), client);
     }
-
-
-
 }
-
